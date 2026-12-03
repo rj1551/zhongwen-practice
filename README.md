@@ -7,9 +7,11 @@ It was made for one learner (the repo owner), so some parts assume that learner'
 The live copy: https://rj1551.github.io/zhongwen-practice/ (add it to the home screen; it works offline).
 
 ## Engineering highlights
-- **Offline-first PWA, no server.** The whole app is one HTML file plus a service worker. With no signal it opens
-  from the saved copy within ~3 s instead of hanging. The ~7 MB dictionary is cached on its own, so a normal release
-  downloads ~1 MB. Everything local works offline; typed answers written offline are queued and graded
+- **Offline-first PWA, no server.** The app is one HTML file plus a service worker. It began as a single-file
+  Claude artifact, and keeping it that way now serves the script lock below: the build pins exactly one script by its
+  fingerprint. With no signal the app opens from the saved copy within ~3 s instead of hanging. The ~7 MB of
+  dictionary files sit in their own cache, so a normal release downloads ~1 MB instead of ~8 MB. Everything local
+  works offline; typed answers written offline are queued and graded
   automatically once the device is back online.
 - **Merge-only sync over a private GitHub repo.** The Git Data API is the only backend. Each device builds a commit
   and moves the branch with a non-forced ref update. If another device wrote first, the update is refused, so the
@@ -75,11 +77,8 @@ content only; the grade on the left comes from a mocked Gemini reply.*
   `tools/daily-run/`. It never searches the web: social-media slang comes only from `data/slang.json`.
 - **Cloud storage**: listening audio and book texts go to the user's own Cloudflare R2 bucket (`audio/`, `books/`) so
   other devices can download them; progress only holds small records. Books and audio are also kept on each device.
-- **Offline**: the service worker serves the last version opened online (after at most ~3 s with no signal);
-  everything local works, and network things (sync, grading, packs, LRCLIB, downloads) wait. The dictionary files
-  sit in their own cache, so a normal update downloads ~1 MB, not ~8 MB.
-- **Script lock**: the page carries a Content-Security-Policy that lets only its own script run (by SHA-256
-  fingerprint, written by `tools/csp.py` at build time), so injected text can't run code.
+- **Offline** and **script lock**: see [Engineering highlights](#engineering-highlights). Offline, the network
+  features (sync, grading, packs, LRCLIB, downloads) wait until the device is back online.
 - A **Claude-hosted artifact** version (much older code) still exists as the owner's backup, bridged only by
   copy/merge codes under 进度 → 搬运进度.
 
