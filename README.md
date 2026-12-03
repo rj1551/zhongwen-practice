@@ -6,6 +6,38 @@ It was made for one learner (the repo owner), so some parts assume that learner'
 
 The live copy: https://rj1551.github.io/zhongwen-practice/ (add it to the home screen; it works offline).
 
+## Engineering highlights
+- **Offline-first PWA, no server.** The whole app is one HTML file plus a service worker. With no signal it opens
+  from the saved copy within ~3 s instead of hanging. The ~7 MB dictionary is cached on its own, so a normal release
+  downloads ~1 MB. Everything local works offline; typed answers written offline are queued and graded
+  automatically once the device is back online.
+- **Merge-only sync over a private GitHub repo.** The Git Data API is the only backend. Each device builds a commit
+  and moves the branch with a non-forced ref update. If another device wrote first, the update is refused, so the
+  device re-reads and merges before writing again. Merges only ever add (answer logs are unions; other fields merge by time),
+  and deletes go through a 30-day bin, so no device can overwrite another's progress.
+- **Script-lock Content-Security-Policy.** At build time `tools/csp.py` pins the page's single script by its SHA-256
+  fingerprint and refuses to build if the page has a second script block or any inline `on…=` handler. Injected text
+  can't run code, even text from the AI models, lyrics or pasted articles. It doesn't protect against a bug in
+  the app's own script or a compromised GitHub account, and `connect-src` stays open to `https:` because the AI
+  service address is user-configurable.
+- **Browser tests in CI with faked services.** 39 Playwright suites drive the built page in Chromium on every push.
+  A fake GitHub (in-memory git that enforces fast-forward), fake Gemini/Groq (busy, quota, retired-model and timeout
+  modes) and a fake Cloudflare R2 that recomputes every request's AWS Signature V4 replace the real services. They
+  cover sync conflicts, the grading fallback chain, opening with no signal, cache upgrades and the script lock. CI
+  also rebuilds the site and fails if the deployed `docs/` doesn't match the sources.
+  See [`tools/tests/`](tools/tests/README.md) and [`.github/workflows/tests.yml`](.github/workflows/tests.yml).
+- **Model graders checked against a reference.** See [How the graders were evaluated](#how-the-graders-were-evaluated).
+
+<p>
+  <img src=".github/screenshots/graded-answer.png" width="260" alt="A typed answer graded by Gemini: corrected sentence, note, reference answers, and buttons to override the grade or ask Claude">
+  <img src=".github/screenshots/word-popup.png" width="260" alt="A news passage with the word popup open on 青睐: pinyin, meaning, and Add to review">
+  <img src=".github/screenshots/sentence-parsing.png" width="260" alt="A sentence-parsing card after a wrong pick: the right reading highlighted and a breakdown of how the sentence parses">
+</p>
+
+*Left to right: a typed answer graded by the model, with buttons to override it or ask Claude; tap-a-word lookup
+while reading; a sentence-parsing card after a wrong answer. Screenshots are from a fresh copy with built-in
+content only; the grade on the left comes from a mocked Gemini reply.*
+
 ## What's in it
 - **练 Practice**: one endless session (optional 5/15/30-minute goal). Each day starts with **today's set**: reviews, a
   daily allowance of new items, one free-writing question, then a reading passage; a ✓ when it's done, and you can
@@ -52,6 +84,41 @@ The live copy: https://rj1551.github.io/zhongwen-practice/ (add it to the home s
   copy/merge codes under 进度 → 搬运进度.
 
 No lyrics, audio or book texts are shipped in this repo.
+
+## How the graders were evaluated
+Typed answers are scored 0–3 against one shared rubric (`GRADE_RUBRIC` in `index.html`); a score of 2 or more is a
+pass. Claude is the reference grader, but the standalone app can't call Claude directly. A cheaper model grades
+live, and the evaluation asks how often that model agrees with Claude.
+
+**Choosing the model.** A fixed set of 21 answers (`PROV_TEST` in `index.html`), each with a Claude grade, is run
+through a candidate model from inside the app (进度 → 其他 AI):
+
+| Model | Same score | Same pass/fail | Run |
+|---|---|---|---|
+| Gemini Flash-Lite | 17/21 | 18/21 | 2026-11-06 |
+| Qwen3 on Groq | 14/21 | 17/21 | 2026-11-06 |
+| gpt-oss-120b on Groq | 10/21 | 15/21 | 2026-11-02 |
+
+Flash-Lite was also the fastest (~0.9 s an answer) and wrote clean English notes. It is now the first grader, with
+Qwen as the fallback when Gemini is busy or over quota.
+
+**Checking it every night.** A scheduled Claude run regrades a random sample of up to 10 recent model grades each
+day. The runbook has it grade each answer before reading the model's score. Claude's grade then replaces the
+model's in the learner's schedule, and the app keeps the last 60 comparisons per model. If pass/fail agreement over
+the last 30 drops below 80%, or the model behind the `-latest` alias changes, the app prompts for a fresh comparison
+run.
+
+**Results so far.** Gemini Flash-Lite's last 60 checked grades (2026-11-24 to 2026-12-02):
+- **57/60 (95%) same pass/fail** (29 of the last 30);
+- 48/60 (80%) same exact score; only 1 differed by 2 or more points;
+- all 3 pass/fail disagreements were Gemini passing an answer Claude failed, usually a wrong word whose meaning
+  still came through.
+
+An earlier window (to 2026-11-13) had 52/58 (90%) same pass/fail.
+
+**Limits.** Agreement with Claude isn't correctness: Claude is the reference, not a native speaker. A small check with
+native speakers is in progress. In one early round a native speaker sided with Claude on about 5 of 8 answers where
+the graders split. The samples are small. Every grade can also be overridden in the app.
 
 ## Using it yourself
 Opening the live link gives you an empty copy that keeps its progress in your browser only. Nothing of yours reaches
