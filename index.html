@@ -2008,8 +2008,10 @@ function buildBlock(n, used, rnd = Math.random) {
   // 1. same-day repeats
   const today = dayKey(), t = now();
   S.repeat = (S.repeat || []).filter(x => x.d === today);
-  const ready = S.repeat.filter(x => x.at <= t).slice(0, n);
-  if (ready.length) { S.repeat = S.repeat.filter(x => !ready.includes(x)); ready.forEach(x => out.push({ t: x.t, id: x.id, r: x.r, rep: true })); save(); }
+  // (v118) a repeat stays in S.repeat until it's answered (it used to be dropped when queued, so leaving the session
+  // before reaching it lost it); "rep:" marks keep it from being queued twice in one session
+  const ready = S.repeat.filter(x => x.at <= t && !used.has("rep:" + x.t + x.id)).slice(0, n);
+  ready.forEach(x => { used.add("rep:" + x.t + x.id); out.push({ t: x.t, id: x.id, r: x.r, rep: true }); });
   // 2. reviews
   const writing = writingAllowed() ? writingCandidates(used, done).map(tag).filter(free) : [];
   const w = weights(), pools = {}, tally = {};
@@ -2052,6 +2054,10 @@ function buildBlock(n, used, rnd = Math.random) {
       { const fw = fwNext(used); if (fw) { out.push(fw); continue; } } // today's free writing, after the cards (v73)
       { const sr = schedNext(used); if (sr) { out.push(sr); continue; } } // today's passage, after the cards (v72)
       used.add("div"); // today's set is done: the note goes in front of the next card
+      // (v118) …even when that card is a same-day repeat (a miss from ≥10 min ago, e.g. one that came due while you read
+      // today's passage): the set was done before it, so the ✓ mustn't wait for it (learner 2026-12-05: read, saw one
+      // more card, left — no ✓; 开始 again showed the note at once)
+      if (!used.has("divshown") && out.every(c => c.rep)) { used.add("divshown"); out.unshift({ t: "div", id: "div" }); }
     }
     // 3. after today's set (endless): parsing sentences, re-reads, and now and then one more new drill/word
     if (pNew == null) pNew = newChance();
@@ -2129,6 +2135,7 @@ function renderSession(main) {
     // A missed typed sentence comes back as "type the missing chunk"; a missed recognition/tiles card as the gap.
     // Correct answers and parsing sentences never come back the same day.
     const missed = card.t === "lad" ? r.g === 1 : (card.t === "ctx" || card.t === "bank") && !r.ok;
+    if (card.rep && S.repeat) { S.repeat = S.repeat.filter(x => !(x.t === card.t && x.id === card.id)); save(); } // (v118) answered: done
     if (missed && !card.rep && !card.placement) {
       const rr = card.t === "lad" ? (card.r === 4 || card.r === 5 ? 6 : 2) : undefined;
       (S.repeat = S.repeat || []).push({ t: card.t, id: card.id, r: rr, at: now() + 10 * MIN, d: dayKey() }); save();

@@ -51,6 +51,20 @@ let fails = 0; const ok = (c, m) => { console.log((c ? "PASS " : "FAIL ") + m); 
   ok(r.secondPast && r.extra[0] === 30 && r.extra[1] === 0, "everything in that later session counts as extra time: " + r.extra);
   ok(!r.other.includes("div") && r.otherPast, "done on the other device → no note here either, time counts as extra");
   ok(r.nextDone === false && r.nextNote, "the next app day starts not done, and the note can come again");
+  // (v118, learner 2026-12-05) today's passage read, then a same-day retry came due: the note (and ✓) comes before the
+  // retry, not after it; leaving before answering the retry keeps it for later
+  const r3 = await page.evaluate(() => {
+    const o = {}, kinds = q => q.map(c => c.t + (c.rep ? "*" : "")).join(" ");
+    CLOCK_OFF = new Date("2026-11-12T16:00").getTime() - Date.now(); const k = dayKey();
+    S.log = {}; S.nb = { d: k, allow: 0 }; S.repeat = [{ t: "lad", id: "L29", r: 6, at: now() - MIN, d: k }];
+    startSession(0); o.q = kinds(SESSION.q.slice(0, 3)); o.done = daySplit(S.log[k]).done; o.cur = (SESSION.q[SESSION.i] || {}).t + (SESSION.q[SESSION.i].rep ? "*" : "");
+    SESSION.ended = true; SESSION = null; o.kept = S.repeat.length;
+    startSession(0); o.again = kinds(SESSION.q.slice(0, 2)); SESSION = null;
+    CLOCK_OFF = 0; return o;
+  });
+  console.log("   ", JSON.stringify(r3));
+  ok(r3.q.startsWith("div lad*") && r3.done === true && r3.cur === "lad*", "set done + a retry ready: the note comes first, today is ✓ before the retry: " + r3.q);
+  ok(r3.kept === 1 && r3.again.startsWith("lad*"), "leaving before answering the retry keeps it; the next session starts with it (no second note): " + r3.again);
   await b.close();
   console.log(fails ? `FAILED (${fails})` : "ALL PASSED"); process.exit(fails ? 1 : 0);
 })();

@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-BNM3rkDM/6jiqzv/Hf7IUNnIQ22HFTmrBo1mAPCXZHI='; worker-src 'self'; connect-src 'self' https:; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon-180.png"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}</style></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-rEH23VCGqyu0/K/hCN6pbaxqSNAD3wFJVpxtR5p5vvA='; worker-src 'self'; connect-src 'self' https:; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon-180.png"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}</style></head><body>
 <title>中文练功房</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#2f4ba8">
@@ -2009,8 +2009,10 @@ function buildBlock(n, used, rnd = Math.random) {
   // 1. same-day repeats
   const today = dayKey(), t = now();
   S.repeat = (S.repeat || []).filter(x => x.d === today);
-  const ready = S.repeat.filter(x => x.at <= t).slice(0, n);
-  if (ready.length) { S.repeat = S.repeat.filter(x => !ready.includes(x)); ready.forEach(x => out.push({ t: x.t, id: x.id, r: x.r, rep: true })); save(); }
+  // (v118) a repeat stays in S.repeat until it's answered (it used to be dropped when queued, so leaving the session
+  // before reaching it lost it); "rep:" marks keep it from being queued twice in one session
+  const ready = S.repeat.filter(x => x.at <= t && !used.has("rep:" + x.t + x.id)).slice(0, n);
+  ready.forEach(x => { used.add("rep:" + x.t + x.id); out.push({ t: x.t, id: x.id, r: x.r, rep: true }); });
   // 2. reviews
   const writing = writingAllowed() ? writingCandidates(used, done).map(tag).filter(free) : [];
   const w = weights(), pools = {}, tally = {};
@@ -2053,6 +2055,10 @@ function buildBlock(n, used, rnd = Math.random) {
       { const fw = fwNext(used); if (fw) { out.push(fw); continue; } } // today's free writing, after the cards (v73)
       { const sr = schedNext(used); if (sr) { out.push(sr); continue; } } // today's passage, after the cards (v72)
       used.add("div"); // today's set is done: the note goes in front of the next card
+      // (v118) …even when that card is a same-day repeat (a miss from ≥10 min ago, e.g. one that came due while you read
+      // today's passage): the set was done before it, so the ✓ mustn't wait for it (learner 2026-12-05: read, saw one
+      // more card, left — no ✓; 开始 again showed the note at once)
+      if (!used.has("divshown") && out.every(c => c.rep)) { used.add("divshown"); out.unshift({ t: "div", id: "div" }); }
     }
     // 3. after today's set (endless): parsing sentences, re-reads, and now and then one more new drill/word
     if (pNew == null) pNew = newChance();
@@ -2130,6 +2136,7 @@ function renderSession(main) {
     // A missed typed sentence comes back as "type the missing chunk"; a missed recognition/tiles card as the gap.
     // Correct answers and parsing sentences never come back the same day.
     const missed = card.t === "lad" ? r.g === 1 : (card.t === "ctx" || card.t === "bank") && !r.ok;
+    if (card.rep && S.repeat) { S.repeat = S.repeat.filter(x => !(x.t === card.t && x.id === card.id)); save(); } // (v118) answered: done
     if (missed && !card.rep && !card.placement) {
       const rr = card.t === "lad" ? (card.r === 4 || card.r === 5 ? 6 : 2) : undefined;
       (S.repeat = S.repeat || []).push({ t: card.t, id: card.id, r: rr, at: now() + 10 * MIN, d: dayKey() }); save();
@@ -3480,7 +3487,7 @@ function toastAction(msg, label, fn, ms = 2500) {
   document.body.append(t); placeToasts(); setTimeout(() => t.remove(), ms);
 }
 function removeFromBank(word, bin = true) { if (bin && S.bank[word]) return trashWord(word); delete S.bank[word]; delete S.items["B:" + word]; goneMark("bank:" + word); save(); return null; }
-const APP_VERSION = "zwlgf-v117 · 11/28 06:07"; // stamped by build.sh: sw.js CACHE · build time (New York)
+const APP_VERSION = "zwlgf-v118 · 12/5 01:58"; // stamped by build.sh: sw.js CACHE · build time (New York)
 let SHEET_ARGS = null; // the open popup, so it can be redrawn when the full dictionary finishes loading
 function openSheet(p, paras, pi, ti, tokEl) {
   closeSheet(); SHEET_ARGS = [p, paras, pi, ti, tokEl];
