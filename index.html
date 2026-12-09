@@ -5455,7 +5455,7 @@ const wordsNeedingSentence = () => Object.values(S.bank).filter(b => b.needS || 
    the item, transcript, questions and your listening history sync like everything else.
    Shared with the karaoke mode planned next (lyrics = timed transcript). */
 const LISTEN_TR_MAX = 40000, LISTEN_TR_TOTAL = 400000; // 40,000 ≈ 2½ hours of speech (raised 2026-11-07)
-let LST = null, AUD = null, AUD_URL = null, AUD_ID = null, LFILT = "all";
+let LST = null, AUD = null, AUD_URL = null, AUD_ID = null, LFILT = "all", LQ = "";
 const MEM_AUDIO = new Map(); // fallback when this page can't use on-device storage
 /* ---- on-device audio storage (IndexedDB) ---- */
 let IDB_P = null;
@@ -5738,9 +5738,32 @@ function renderListen(main) {
     ${plSongs().length && LFILT !== "talk" ? `<div class="row" style="gap:6px"><button class="btn soft" id="plall" style="flex:1">▶ 连播全部歌 · Play all songs (${plSongs().length})</button><button class="tagc ${plShuffle() ? "on" : ""}" id="plshuf0">🔀 随机 Shuffle</button></div>` : ""}
     ${kfSongs().length && LFILT !== "talk" ? `<button class="btn soft wide" id="kfopen">🎤 刷歌词 · Lyric feed</button>` : ""}
     ${hasSong && hasTalk ? `<div class="row" style="gap:6px">${[["all", "全部 All"], ["song", "🎵 歌 Songs"], ["talk", "🎙 谈 Talk"]].map(([k, l]) => `<button class="tagc ${LFILT === k ? "on" : ""}" data-lf="${k}">${l}</button>`).join("")}</div>` : ""}
-    ${list.length ? `<div class="plist">${list.map(it => { const h = (S.lsn || {})[it.id] || []; return `<button class="pitem ${h.length ? "done" : ""}" data-l="${esc(it.id)}"><div class="row"><span class="chip">${itemType(it) === "song" ? "🎵" : "🎙"} ${it.kind === "link" ? "🔗 链接 Link" : "🎧 文件 File"}</span>${!h.length ? `<span class="chip new">新 New</span>` : ""}<span class="small muted">${it.cues && it.cues.length ? (isTimed(it) ? "有字幕时间 timed transcript" : "有文字 transcript") : "没有文字 no transcript"}${it.qs && it.qs.length ? " · 有问题" : ""}${h.length ? ` · 听过 ${h.length} 次` : ""}</span>${(it.tags || []).map(t => `<span class="tagc">${esc(t)}</span>`).join("")}</div><h3>${esc(it.title)}</h3></button>`; }).join("")}</div>`
+    ${list.length > 1 ? `<input class="inp" id="lsq" type="search" enterkeyhint="search" autocomplete="off" lang="zh-CN" placeholder="🔍 搜歌名、歌手或歌词 · Search titles, artists, lyrics" value="${esc(LQ)}"><p class="small muted" id="lsnone" hidden>没有找到 · Nothing matches</p>` : ""}
+    ${list.length ? `<div class="plist">${list.map(it => { const h = (S.lsn || {})[it.id] || []; return `<button class="pitem ${h.length ? "done" : ""}" data-l="${esc(it.id)}"><div class="row"><span class="chip">${itemType(it) === "song" ? "🎵" : "🎙"} ${it.kind === "link" ? "🔗 链接 Link" : "🎧 文件 File"}</span>${!h.length ? `<span class="chip new">新 New</span>` : ""}<span class="small muted">${it.cues && it.cues.length ? (isTimed(it) ? "有字幕时间 timed transcript" : "有文字 transcript") : "没有文字 no transcript"}${it.qs && it.qs.length ? " · 有问题" : ""}${h.length ? ` · 听过 ${h.length} 次` : ""}</span>${(it.tags || []).map(t => `<span class="tagc">${esc(t)}</span>`).join("")}</div><h3>${esc(it.title)}</h3><span class="small muted zh lsnip" hidden></span></button>`; }).join("")}</div>`
       : `<div class="card"><p class="small muted">还没有音频 · Nothing yet. Add a podcast episode you've downloaded (with its transcript if it has one), or a link to a video. Transcripts with timings (.srt, .vtt or .lrc files) unlock line-by-line follow and replay.</p></div>`}`;
   $("#ladd", main).onclick = () => { LST = { add: true, kind: "file" }; render(); };
+  // (v119) search: title, where it came from (LRCLIB's artist), tags and the lyrics / transcript; simplified or
+  // traditional either way, upper or lower case. Filters in place (the keyboard stays up); a lyric hit shows its line.
+  const lsq = $("#lsq", main);
+  if (lsq) {
+    const norm = x => zhConv(String(x || "").toLowerCase(), "t2s").replace(/\s+/g, " ");
+    const apply = () => {
+      LQ = lsq.value; const q = norm(LQ).trim(); let shown = 0;
+      $$("[data-l]", main).forEach(b => {
+        const it = S.gen.listen.find(x => x.id === b.dataset.l), sn = $(".lsnip", b); if (!it) return;
+        let hit = !q, line = "";
+        if (q) {
+          hit = [it.title, it.trLabel, it.fname, ...(it.tags || [])].some(x => norm(x).includes(q));
+          if (!hit) { const c = (it.cues || []).find(c => norm(c[1]).includes(q)); if (c) { hit = true; line = String(c[1]); } }
+        }
+        b.hidden = !hit; if (hit) shown++;
+        if (sn) { sn.hidden = !line; sn.textContent = line ? "♪ " + line : ""; }
+      });
+      $("#lsnone", main).hidden = !q || shown > 0;
+    };
+    lsq.oninput = apply; lsq.onfocus = () => { if (!ZHC) loadZhc().then(apply).catch(() => {}); };
+    if (LQ) { apply(); if (!ZHC) loadZhc().then(apply).catch(() => {}); }
+  }
 
   $$("[data-lf]", main).forEach(b => b.onclick = () => { LFILT = b.dataset.lf; render(); });
   const pa = $("#plall", main); if (pa) pa.onclick = () => plStart();

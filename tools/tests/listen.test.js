@@ -355,6 +355,15 @@ const st = JSON.stringify({ v: 1, updatedAt: Date.now(), placed: true, skills: n
   const mine = await page.evaluate(() => { const other = JSON.parse(JSON.stringify(S)); trashMine([S.gen.mine.find(p => p.id === "Mx1p0")]); S = mergeStates(S, other); indexGen(); return [S.gen.mine.some(p => p.id === "Mx1p0"), PSG.has("Mx1p0")]; });
   ok(!mine[0] && !mine[1], "a deleted own text stays deleted after syncing (the test-reading case)");
 
+  // (v119) search in the 听 list: title, artist (file name / LRCLIB label), lyrics; traditional ↔ simplified; in place
+  await page.evaluate(() => { const T = now(); S.gen.listen.push({ id: "Q1", title: "安靜", fname: "Jay Chou - 安靜.mp3", kind: "file", type: "song", t: T, cues: [[0, "只剩下钢琴陪我弹了一天"]] }, { id: "Q2", title: "演员", trLabel: "LRCLIB · 演员 · 薛之谦", kind: "file", type: "song", t: T - 1, cues: [[0, "简单点说话的方式简单点"]] }); save(); LST = null; LQ = ""; setView("listen"); });
+  const sq = async q => { await page.fill("#lsq", q); await page.waitForTimeout(150); return page.evaluate(() => ({ shown: $$("[data-l]").filter(b => !b.hidden).map(b => b.dataset.l), snip: $$("[data-l]").filter(b => !b.hidden).map(b => $(".lsnip", b).hidden ? "" : $(".lsnip", b).textContent), none: !$("#lsnone").hidden, focus: document.activeElement && document.activeElement.id })); };
+  const s1 = await sq("安静"), s2 = await sq("jay"), s3 = await sq("薛之谦"), s4 = await sq("钢琴"), s5 = await sq("没有这首"), s6 = await sq("");
+  ok(JSON.stringify(s1.shown) === '["Q1"]' && s1.focus === "lsq", "search 安静 (simplified) finds 安靜, keyboard stays: " + JSON.stringify(s1));
+  ok(JSON.stringify(s2.shown) === '["Q1"]' && JSON.stringify(s3.shown) === '["Q2"]', "artist from the file name (jay) or LRCLIB's label (薛之谦)");
+  ok(JSON.stringify(s4.shown) === '["Q1"]' && /钢琴陪我/.test(s4.snip[0]), "a lyric finds its song and shows the line: " + s4.snip[0]);
+  ok(s5.none && !s5.shown.length && s6.shown.length >= 2 && !s6.none, "nothing found says so; an empty box shows everything again");
+  await page.evaluate(() => { LQ = ""; S.gen.listen = S.gen.listen.filter(x => !/^Q\d$/.test(x.id)); save(); });
   await browser.close();
   console.log(fails ? `${fails} FAILED` : "ALL PASSED"); process.exit(fails ? 1 : 0);
 })();
