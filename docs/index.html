@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-InIdRYWEiV64sPubb2zqFVz5hfcWNJtpqpe4haqenPU='; worker-src 'self'; connect-src 'self' https:; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon-180.png"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}</style></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-0J0lXwKMWWftDamN8YqaJaTGV9ElVR7ogo/n/lPIgbY='; worker-src 'self'; connect-src 'self' https:; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon-180.png"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}</style></head><body>
 <title>中文练功房</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#2f4ba8">
@@ -600,7 +600,7 @@ async function pullInner() {
       const before = stable(S);
       S = mergeStates(S, remote); indexGen(); migrateFsrs(); if (C) rescoreLastPlacement(); housekeep();
       writeLocal(JSON.stringify(S));
-      if (stable(S) !== before && !busyView()) render();
+      if (stable(S) !== before && !busyView() && !draftOpen()) render();
     }
   }
 }
@@ -1780,8 +1780,19 @@ let VIEW = "home";
 let SESSION = null, PLACE = null, READ = null;
 const busyView = () => VIEW === "session" || VIEW === "place" || (VIEW === "read" && READ && (READ.pid || READ.book)) || (VIEW === "listen" && LST && (LST.play || LST.review || (LST.feed && KF && !KF.ended)));
 function setView(v) { VIEW = v; render(); window.scrollTo(0, 0); }
+// (v120) Form fields marked data-keep (add your own text, add words) survive any redraw of the page: a background
+// redraw after a sync used to empty the paste box while you were filling in the title.
+const draftOpen = () => $$("#main [data-keep]").some(el => el.value || el === document.activeElement);
 function render() {
   const main = $("#main");
+  const kept = $$("[data-keep]", main).filter(el => el.id && el.value).map(el => [el.id, el.value]);
+  const fa = document.activeElement, fid = fa && fa.hasAttribute && fa.hasAttribute("data-keep") && main.contains(fa) ? fa.id : null;
+  const sel = fid ? [fa.selectionStart, fa.selectionEnd] : null;
+  renderInner(main);
+  for (const [id, v] of kept) { const el = document.getElementById(id); if (el && el.hasAttribute("data-keep") && !el.value) { el.value = v; el.dispatchEvent(new Event("input")); } }
+  if (fid) { const el = document.getElementById(fid); if (el && el.hasAttribute("data-keep") && el !== document.activeElement) { try { el.focus({ preventScroll: true }); el.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
+}
+function renderInner(main) {
   dropBar(); // the listening player bar belongs to an item's page only; drawPlayer puts it back
   $("#tabs").hidden = (VIEW === "session" && SESSION && !SESSION.ended) || VIEW === "place" || (VIEW === "listen" && LST && LST.feed && KF && !KF.ended) || (VIEW === "read" && !!READ && !!READ.book && READ.sub !== "info");
   document.documentElement.classList.toggle("bklock", !!(VIEW === "read" && READ && READ.book && !READ.sub && bookPref().mode === "page")); // book in pages: the page itself never scrolls
@@ -3487,7 +3498,7 @@ function toastAction(msg, label, fn, ms = 2500) {
   document.body.append(t); placeToasts(); setTimeout(() => t.remove(), ms);
 }
 function removeFromBank(word, bin = true) { if (bin && S.bank[word]) return trashWord(word); delete S.bank[word]; delete S.items["B:" + word]; goneMark("bank:" + word); save(); return null; }
-const APP_VERSION = "zwlgf-v119 · 12/9 10:09"; // stamped by build.sh: sw.js CACHE · build time (New York)
+const APP_VERSION = "zwlgf-v120 · 12/9 10:27"; // stamped by build.sh: sw.js CACHE · build time (New York)
 let SHEET_ARGS = null; // the open popup, so it can be redrawn when the full dictionary finishes loading
 function openSheet(p, paras, pi, ti, tokEl) {
   closeSheet(); SHEET_ARGS = [p, paras, pi, ti, tokEl];
@@ -3665,9 +3676,9 @@ function allTags() {
   for (const it of S.gen.listen || []) for (const t of it.tags || []) n[t] = (n[t] || 0) + 1;
   return Object.keys(n).sort((a, b) => n[b] - n[a]);
 }
-function tagInput(id, value) {
+function tagInput(id, value, keep) {
   const sug = allTags();
-  return `<input class="inp" id="${id}" value="${esc(value || "")}" placeholder="标签 Tags (optional, separate with spaces), e.g. 上海 菜单" autocapitalize="off" autocorrect="off">
+  return `<input class="inp" id="${id}"${keep ? " data-keep" : ""} value="${esc(value || "")}" placeholder="标签 Tags (optional, separate with spaces), e.g. 上海 菜单" autocapitalize="off" autocorrect="off">
     ${sug.length ? `<div class="row" style="gap:6px">${sug.slice(0, 12).map(t => `<button class="tagc" data-addtag="${esc(t)}" data-for="${id}">${esc(t)}</button>`).join("")}</div>` : ""}`;
 }
 function bindTagInput(scope) {
@@ -5320,10 +5331,10 @@ function bindMineSection(main) {
 function renderMineAdd(main) {
   main.innerHTML = `<div class="spread"><button class="btn ghost" id="back">← 返回</button></div>
     <div class="card"><span class="label">添加我的文章 · Add your own text</span>
-      <textarea class="inp" id="mtext" rows="9" lang="zh-CN" placeholder="把文字粘贴到这里 Paste the text here" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:var(--f-zh);line-height:1.7"></textarea>
+      <textarea class="inp" id="mtext" data-keep rows="9" lang="zh-CN" placeholder="把文字粘贴到这里 Paste the text here" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:var(--f-zh);line-height:1.7"></textarea>
       <p class="small muted" id="mcount">0 字</p>
-      <input class="inp" id="mtitle" placeholder="标题 Title (optional)">
-      ${tagInput("mtags", "")}
+      <input class="inp" id="mtitle" data-keep placeholder="标题 Title (optional)">
+      ${tagInput("mtags", "", true)}
       <button class="btn" id="msave">保存 Save</button><div id="merr"></div>
       <p class="small muted">Long texts are read in parts of about ${MINE_PART} characters, up to ${MINE_PARTS} parts per text; anything longer becomes further texts. ${"Afterwards you can ask Claude for comprehension questions (请 Claude 出题); they come with its next daily run."}</p></div>`;
   $("#back").onclick = () => { READ = null; render(); };
@@ -5401,9 +5412,9 @@ const markWord = (sent, w) => esc(sent).split(esc(w)).join(`<mark>${esc(w)}</mar
 function bankAddHtml() {
   if (!BANK_ADD) return "";
   if (BANK_ADD.step === "form") return `<div class="stack" style="gap:8px;border-top:1px solid var(--line);padding-top:12px">
-      <textarea class="inp" id="aw" rows="3" lang="zh-CN" placeholder="生词 Words: one or more, separated by spaces or new lines" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:var(--f-zh)">${esc(BANK_ADD.words || "")}</textarea>
-      <textarea class="inp" id="as" rows="2" lang="zh-CN" placeholder="在哪儿看到的句子 The sentence you saw it in (optional)" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:var(--f-zh)">${esc(BANK_ADD.sentence || "")}</textarea>
-      ${tagInput("at", BANK_ADD.tags || "")}
+      <textarea class="inp" id="aw" data-keep rows="3" lang="zh-CN" placeholder="生词 Words: one or more, separated by spaces or new lines" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:var(--f-zh)">${esc(BANK_ADD.words || "")}</textarea>
+      <textarea class="inp" id="as" data-keep rows="2" lang="zh-CN" placeholder="在哪儿看到的句子 The sentence you saw it in (optional)" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-family:var(--f-zh)">${esc(BANK_ADD.sentence || "")}</textarea>
+      ${tagInput("at", BANK_ADD.tags || "", true)}
       <div class="row"><button class="btn" id="anext">下一步 Next</button><button class="btn ghost" id="acancel">取消 Cancel</button></div></div>`;
   const rows = BANK_ADD.rows;
   return `<div class="stack" style="gap:8px;border-top:1px solid var(--line);padding-top:12px">
