@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-0J0lXwKMWWftDamN8YqaJaTGV9ElVR7ogo/n/lPIgbY='; worker-src 'self'; connect-src 'self' https:; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon-180.png"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}</style></head><body>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'sha256-50yQy+sjp+6xdiahP92LIRkdT9hjPSnDItv0QDikxqU='; worker-src 'self'; connect-src 'self' https:; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="apple-touch-icon" href="icon-180.png"><style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}</style></head><body>
 <title>中文练功房</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#2f4ba8">
@@ -3498,7 +3498,7 @@ function toastAction(msg, label, fn, ms = 2500) {
   document.body.append(t); placeToasts(); setTimeout(() => t.remove(), ms);
 }
 function removeFromBank(word, bin = true) { if (bin && S.bank[word]) return trashWord(word); delete S.bank[word]; delete S.items["B:" + word]; goneMark("bank:" + word); save(); return null; }
-const APP_VERSION = "zwlgf-v120 · 12/9 10:27"; // stamped by build.sh: sw.js CACHE · build time (New York)
+const APP_VERSION = "zwlgf-v121 · 12/11 11:20"; // stamped by build.sh: sw.js CACHE · build time (New York)
 let SHEET_ARGS = null; // the open popup, so it can be redrawn when the full dictionary finishes loading
 function openSheet(p, paras, pi, ti, tokEl) {
   closeSheet(); SHEET_ARGS = [p, paras, pi, ti, tokEl];
@@ -5815,6 +5815,23 @@ function lrOrder(res, dur) {
 function trCount(tr) { if (!tr || !tr.trim()) return ""; const c = parseCues(tr); return `${c.cues.length} 行 lines${c.timed ? " · 有时间 timed ✓" : " · 没有时间 no timings"}`; }
 // keep(): copy the form's inputs into f before a redraw
 const LR_CACHE = new Map();
+// one LRCLIB search → {res} or {err}. 503 = LRCLIB's whole server is overloaded (it asks to retry after 1 s), not a
+// limit on you: keep retrying patiently, a little longer each time (about 20 s in all). Results are remembered for this session.
+async function lrFetch(url, onBusy) {
+  let res = LR_CACHE.get(url) || null, err = "";
+  for (let k = 0; k < 7 && !res; k++) {
+    try {
+      const r = await fetch(url);
+      if (r.ok) { res = await r.json(); LR_CACHE.set(url, res); }
+      else if (r.status === 503 || r.status === 429) {
+        err = "LRCLIB 现在很忙，过一会儿再试 · LRCLIB's server is overloaded right now; try again in a minute.";
+        if (k < 6) { if (onBusy) onBusy(k); await new Promise(z => setTimeout(z, (+r.headers.get("Retry-After") || 1) * 1000 * (1 + k * 0.6) + Math.random() * 400)); }
+      }
+      else { err = "LRCLIB 出错了 · LRCLIB error " + r.status; break; }
+    } catch (e) { err = "这里连不上 LRCLIB · Can't reach LRCLIB from here (offline, or the site is blocked)."; break; }
+  }
+  return res ? { res: Array.isArray(res) ? res : [] } : { err };
+}
 function bindTrEditor(main, f, keep, redraw) {
   const lrKeep = () => { f.lr = Object.assign({}, f.lr, { q: $("#lrq", main).value, a: $("#lra", main).value }); };
   $("#ltf", main).onchange = async e => { const file = e.target.files[0]; if (!file) return; keep(); lrKeep(); f.tr = await file.text(); f.trName = file.name; f.src = null; f.srcLabel = "文件 File · " + file.name; if (!f.title) f.title = file.name.replace(/\.[^.]+$/, ""); redraw(); };
@@ -5824,22 +5841,17 @@ function bindTrEditor(main, f, keep, redraw) {
     keep(); lrKeep(); const q = (f.lr.q || "").trim(), a = (f.lr.a || "").trim();
     if (!q) return $("#lrq", main).focus();
     Object.assign(f.lr, { busy: true, err: "", res: null }); redraw();
-    const url = "https://lrclib.net/api/search?" + new URLSearchParams(a ? { track_name: q, artist_name: a } : { q }).toString();
-    // 503 = LRCLIB's whole server is overloaded (it asks to retry after 1 s), not a limit on you: keep retrying
-    // patiently, a little longer each time (about 20 s in all). Results are remembered for this session.
-    let res = LR_CACHE.get(url) || null, err = "";
-    for (let k = 0; k < 7 && !res; k++) {
-      try {
-        const r = await fetch(url);
-        if (r.ok) { res = await r.json(); LR_CACHE.set(url, res); }
-        else if (r.status === 503 || r.status === 429) {
-          err = "LRCLIB 现在很忙，过一会儿再试 · LRCLIB's server is overloaded right now; try again in a minute.";
-          if (k < 6) { const st = $("#lrgo", main); if (st) st.innerHTML = `<span class="spin"></span> LRCLIB 忙，重试中 Busy, retrying (${k + 1}/6)…`; await new Promise(z => setTimeout(z, (+r.headers.get("Retry-After") || 1) * 1000 * (1 + k * 0.6) + Math.random() * 400)); }
-        }
-        else { err = "LRCLIB 出错了 · LRCLIB error " + r.status; break; }
-      } catch (e) { err = "这里连不上 LRCLIB · Can't reach LRCLIB from here (offline, or the site is blocked)."; break; }
-    }
-    Object.assign(f.lr, { busy: false, err: res ? "" : err, res: res ? res.slice(0, 20) : null }); // all kept; the 8 closest are shown
+    // (v121) LRCLIB matches the text as written, so the search also runs in the other script: all-simplified and
+    // all-traditional versions of the title and artist (zhconv), side by side; results merged, the typed form's first.
+    try { await loadZhc(); } catch (e) {}
+    const pairs = [[q, a], [zhConv(q, "t2s"), zhConv(a, "t2s")], [zhConv(q, "s2t"), zhConv(a, "s2t")]];
+    const seen = new Set(), urls = pairs.map(([x, y]) => "https://lrclib.net/api/search?" + new URLSearchParams(y ? { track_name: x, artist_name: y } : { q: x }).toString()).filter(u => !seen.has(u) && seen.add(u));
+    const busy = k => { const st = $("#lrgo", main); if (st) st.innerHTML = `<span class="spin"></span> LRCLIB 忙，重试中 Busy, retrying (${k + 1}/6)…`; };
+    const got = await Promise.all(urls.map(u => lrFetch(u, busy)));
+    const res = [], ids = new Set();
+    for (const g of got) for (const r of g.res || []) { const k = r.id != null ? "i" + r.id : [r.trackName, r.artistName, r.albumName, r.duration].join("\u0001"); if (!ids.has(k)) { ids.add(k); res.push(r); } }
+    const ok = got.some(g => g.res), err = ok ? "" : (got.find(g => g.err) || {}).err || "";
+    Object.assign(f.lr, { busy: false, err, res: ok ? res.slice(0, 40) : null }); // all kept; the 8 closest are shown
     redraw();
   };
   $$("[data-lr]", main).forEach(b => b.onclick = () => { keep(); lrKeep(); const r = f.lr.res[+b.dataset.lr]; f.tr = r.syncedLyrics || r.plainLyrics || ""; f.trName = ""; f.src = "lrclib"; f.srcLabel = `LRCLIB · ${r.trackName} · ${r.artistName}${r.duration ? " · " + fmtT(r.duration) : ""}`; if (!f.title) f.title = r.trackName; f.lr.res = null; redraw(); });
