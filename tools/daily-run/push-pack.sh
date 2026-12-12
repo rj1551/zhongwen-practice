@@ -23,11 +23,22 @@ git add -A packs/
 # every change (staged or not, tracked or not) must be under packs/ and be a .json file
 bad="$(git status --porcelain --untracked-files=all | awk '{print $NF}' | grep -v -E '^packs/[A-Za-z0-9._-]+\.json$' || true)"
 if [ -n "$bad" ]; then echo "REFUSED: changes outside packs/ (nothing pushed):"; echo "$bad"; exit 1; fi
-if [ -z "$(git status --porcelain)" ]; then echo "nothing to push"; exit 0; fi
 if [ -n "$PACK" ]; then node "$HERE/check-pack.js" "$PACK" --data "$DATA" || { echo "REFUSED: pack check failed"; exit 1; }; fi
-git -c user.name="Claude daily run" -c user.email="noreply@anthropic.com" commit -q -m "$MSG"
+if [ -n "$(git status --porcelain)" ]; then
+  git -c user.name="Claude daily run" -c user.email="noreply@anthropic.com" commit -q -m "$MSG"
+fi
+# The scheduled sessions get the repo pre-cloned on a detached HEAD (no branch), so never push "HEAD" or rebase onto
+# the current branch's name: always push to main and rebase onto origin/main (2026-12-12: every run's first push
+# failed with "src refspec is a commit object", and the retry then said "nothing to push" because the commit was
+# already made). Commits left unpushed by an earlier failed attempt are pushed too, if they touch only packs/.
+git fetch -q origin main
+ahead="$(git rev-list --count origin/main..HEAD)"
+if [ "$ahead" = 0 ]; then echo "nothing to push"; exit 0; fi
+bad="$(git log --format= --name-only origin/main..HEAD | sed '/^$/d' | sort -u | grep -v -E '^packs/[A-Za-z0-9._-]+\.json$' || true)"
+if [ -n "$bad" ]; then echo "REFUSED: unpushed commits touch files outside packs/ (nothing pushed):"; echo "$bad"; exit 1; fi
 for i in 1 2 3; do
-  if git push -q origin HEAD; then echo "pushed: $MSG"; exit 0; fi
-  git pull -q --rebase origin "$(git rev-parse --abbrev-ref HEAD)"
+  if git rebase -q origin/main && git push -q origin HEAD:refs/heads/main; then echo "pushed: $MSG ($ahead commit(s))"; exit 0; fi
+  git rebase --abort 2>/dev/null || true
+  sleep 2; git fetch -q origin main
 done
 echo "push failed after 3 tries"; exit 1
